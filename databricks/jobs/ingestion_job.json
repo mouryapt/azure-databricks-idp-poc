@@ -1,0 +1,90 @@
+{
+  "name": "platform-ingestion-job",
+  "description": "Orchestrated ingestion job — runs DLT pipeline promotion and data quality validation",
+  "tags": {
+    "team": "platform",
+    "environment": "${environment}",
+    "managed-by": "terraform"
+  },
+  "job_clusters": [
+    {
+      "job_cluster_key": "ingestion-cluster",
+      "new_cluster": {
+        "spark_version": "13.3.x-scala2.12",
+        "node_type_id": "Standard_DS3_v2",
+        "num_workers": 2,
+        "azure_attributes": {
+          "availability": "SPOT_WITH_FALLBACK_AZURE",
+          "first_on_demand": 1
+        },
+        "spark_conf": {
+          "spark.databricks.delta.optimizeWrite.enabled": "true",
+          "spark.databricks.delta.autoCompact.enabled": "true",
+          "adls.storage_account": "${adls_storage_account}"
+        },
+        "cluster_log_conf": {
+          "dbfs": {
+            "destination": "dbfs:/cluster-logs"
+          }
+        },
+        "policy_id": "${cluster_policy_id}"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "task_key": "validate-bronze-schema",
+      "description": "Validate incoming data schema before DLT pipeline runs",
+      "job_cluster_key": "ingestion-cluster",
+      "notebook_task": {
+        "notebook_path": "/Platform/validate_schema",
+        "base_parameters": {
+          "layer": "bronze",
+          "environment": "${environment}"
+        }
+      },
+      "timeout_seconds": 300,
+      "max_retries": 1,
+      "retry_on_timeout": false
+    },
+    {
+      "task_key": "run-dlt-pipeline",
+      "description": "Trigger DLT medallion pipeline — Bronze to Silver to Gold",
+      "depends_on": [
+        {"task_key": "validate-bronze-schema"}
+      ],
+      "pipeline_task": {
+        "pipeline_id": "${dlt_pipeline_id}",
+        "full_refresh": false
+      },
+      "timeout_seconds": 3600
+    },
+    {
+      "task_key": "post-load-quality-check",
+      "description": "Run data quality assertions on Gold layer tables",
+      "depends_on": [
+        {"task_key": "run-dlt-pipeline"}
+      ],
+      "job_cluster_key": "ingestion-cluster",
+      "notebook_task": {
+        "notebook_path": "/Platform/quality_checks",
+        "base_parameters": {
+          "layer": "gold",
+          "environment": "${environment}"
+        }
+      },
+      "timeout_seconds": 600,
+      "max_retries": 0
+    }
+  ],
+  "schedule": {
+    "quartz_cron_expression": "0 0 6 * * ?",
+    "timezone_id": "Europe/London",
+    "pause_status": "UNPAUSED"
+  },
+  "max_concurrent_runs": 1,
+  "email_notifications": {
+    "on_failure": ["mouryapt@gmail.com"],
+    "no_alert_for_skipped_runs": true
+  }
+}

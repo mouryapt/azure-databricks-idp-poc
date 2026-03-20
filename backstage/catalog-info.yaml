@@ -1,0 +1,115 @@
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: azure-data-platform
+  description: Azure Databricks-based Internal Developer Platform
+  tags:
+    - azure
+    - databricks
+    - data-platform
+    - platform-engineering
+  annotations:
+    backstage.io/techdocs-ref: dir:.
+spec:
+  owner: platform-team
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: databricks-workspace
+  description: Azure Databricks workspace — Unity Catalog, DLT pipelines, cluster management
+  tags:
+    - databricks
+    - azure
+    - data-platform
+  annotations:
+    azure.com/resource-type: databricks-workspace
+    backstage.io/techdocs-ref: dir:.
+  links:
+    - url: https://adb-placeholder.azuredatabricks.net
+      title: Databricks Workspace
+      icon: dashboard
+spec:
+  type: service
+  lifecycle: production
+  owner: platform-team
+  system: azure-data-platform
+  dependsOn:
+    - resource:adls-datalake
+    - resource:azure-key-vault
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: medallion-dlt-pipeline
+  description: Delta Live Tables Medallion pipeline — Bronze → Silver → Gold data layers
+  tags:
+    - delta-live-tables
+    - medallion
+    - data-engineering
+spec:
+  type: service
+  lifecycle: production
+  owner: data-engineering
+  system: azure-data-platform
+  dependsOn:
+    - component:databricks-workspace
+    - resource:adls-datalake
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: adls-datalake
+  description: ADLS Gen2 data lake — Bronze, Silver, Gold containers
+  tags:
+    - azure
+    - adls
+    - storage
+spec:
+  type: storage
+  owner: platform-team
+  system: azure-data-platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: azure-key-vault
+  description: Azure Key Vault — secrets management for Databricks and platform services
+  tags:
+    - azure
+    - key-vault
+    - secrets
+spec:
+  type: storage
+  owner: platform-team
+  system: azure-data-platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: API
+metadata:
+  name: platform-self-service-api
+  description: Internal Developer Platform self-service API — provision Databricks clusters, create data lake paths, manage RBAC
+  tags:
+    - platform-engineering
+    - self-service
+    - idp
+spec:
+  type: openapi
+  lifecycle: production
+  owner: platform-team
+  system: azure-data-platform
+  definition: |
+    openapi: "3.0.0"
+    info:
+      title: Platform Self-Service API
+      version: "1.0.0"
+    paths:
+      /clusters/provision:
+        post:
+          summary: Provision a new Databricks cluster
+      /storage/create-path:
+        post:
+          summary: Create a new data lake path with RBAC
+      /rbac/grant:
+        post:
+          summary: Grant Unity Catalog permissions

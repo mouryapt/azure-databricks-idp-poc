@@ -1,0 +1,96 @@
+name: Databricks Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'databricks/**'
+
+jobs:
+  deploy-databricks:
+    name: Deploy Databricks Jobs & DLT Pipelines
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        environment: [dev, staging, prod]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Databricks CLI
+        run: pip install databricks-sdk>=0.17.0
+
+      - name: Configure Databricks CLI
+        env:
+          DATABRICKS_HOST:  ${{ secrets[format('DATABRICKS_HOST_{0}', matrix.environment)] }}
+          DATABRICKS_TOKEN: ${{ secrets[format('DATABRICKS_TOKEN_{0}', matrix.environment)] }}
+        run: |
+          echo "Configuring Databricks CLI for ${{ matrix.environment }}"
+
+      - name: Deploy Cluster Policy
+        env:
+          DATABRICKS_HOST:  ${{ secrets[format('DATABRICKS_HOST_{0}', matrix.environment)] }}
+          DATABRICKS_TOKEN: ${{ secrets[format('DATABRICKS_TOKEN_{0}', matrix.environment)] }}
+        run: |
+          python - <<'EOF'
+          import json
+          from databricks.sdk import WorkspaceClient
+          import os
+
+          w = WorkspaceClient()
+          with open("databricks/cluster_policies/standard_policy.json") as f:
+              policy_def = json.load(f)
+          try:
+              policies = list(w.cluster_policies.list())
+              existing = next((p for p in policies if p.name == "data-engineering-policy"), None)
+              if existing:
+                  w.cluster_policies.edit(policy_id=existing.policy_id, name="data-engineering-policy", definition=json.dumps(policy_def))
+                  print(f"Updated cluster policy: {existing.policy_id}")
+              else:
+                  created = w.cluster_policies.create(name="data-engineering-policy", definition=json.dumps(policy_def))
+                  print(f"Created cluster policy: {created.policy_id}")
+          except Exception as e:
+              print(f"Error deploying cluster policy: {e}")
+              raise
+          EOF
+
+      - name: Deploy Ingestion Job
+        env:
+          DATABRICKS_HOST:  ${{ secrets[format('DATABRICKS_HOST_{0}', matrix.environment)] }}
+          DATABRICKS_TOKEN: ${{ secrets[format('DATABRICKS_TOKEN_{0}', matrix.environment)] }}
+          ENVIRONMENT:      ${{ matrix.environment }}
+          ADLS_ACCOUNT:     ${{ secrets[format('ADLS_ACCOUNT_{0}', matrix.environment)] }}
+        run: |
+          python - <<'EOF'
+          import json, os
+          from databricks.sdk import WorkspaceClient
+
+          w = WorkspaceClient()
+          env = os.environ["ENVIRONMENT"]
+          adls = os.environ["ADLS_ACCOUNT"]
+
+          with open("databricks/jobs/ingestion_job.json") as f:
+              raw = f.read()
+
+          job_def = json.loads(
+              raw
+              .replace("${environment}", env)
+              .replace("${adls_storage_account}", adls)
+              .replace("${cluster_policy_id}", "")
+              .replace("${dlt_pipeline_id}", "")
+          )
+
+          jobs = list(w.jobs.list(name=job_def["name"]))
+          if jobs:
+              w.jobs.reset(job_id=jobs[0].job_id, new_settings=job_def)
+              print(f"Updated job: {jobs[0].job_id}")
+          else:
+              created = w.jobs.create(**job_def)
+              print(f"Created job: {created.job_id}")
+          EOF

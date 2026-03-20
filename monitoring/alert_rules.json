@@ -1,0 +1,58 @@
+{
+  "alert_rules": [
+    {
+      "name": "Databricks Job Failure Alert",
+      "description": "Fires when a Databricks job run fails in any environment",
+      "severity": 2,
+      "evaluation_frequency": "PT5M",
+      "window_size": "PT5M",
+      "query": "AzureDiagnostics | where ResourceType == 'DATABRICKS' | where OperationName == 'jobs.runs.submit' | where ResultType == 'Failed' | count",
+      "threshold": 0,
+      "operator": "GreaterThan",
+      "action_group": "platform-alerts"
+    },
+    {
+      "name": "AKS Pod Restart Alert",
+      "description": "Fires when AKS pod restart count exceeds 5 in 5 minutes",
+      "severity": 2,
+      "metric_namespace": "Insights.Container/pods",
+      "metric_name": "restartingContainerCount",
+      "aggregation": "Average",
+      "threshold": 5,
+      "operator": "GreaterThan",
+      "action_group": "platform-alerts"
+    },
+    {
+      "name": "ADLS Ingestion Delay Alert",
+      "description": "Fires when no new files arrive in bronze layer within 2 hours",
+      "severity": 3,
+      "evaluation_frequency": "PT30M",
+      "window_size": "PT2H",
+      "query": "StorageBlobLogs | where AccountName contains 'dbidp' | where OperationName == 'PutBlob' | where Uri contains '/bronze/' | count",
+      "threshold": 0,
+      "operator": "LessThanOrEqual",
+      "action_group": "platform-alerts"
+    },
+    {
+      "name": "Databricks Cluster Spend Alert",
+      "description": "Fires when daily Databricks compute cost exceeds £200",
+      "severity": 3,
+      "metric_namespace": "Microsoft.CostManagement/budgets",
+      "threshold": 200,
+      "operator": "GreaterThan",
+      "action_group": "platform-alerts"
+    }
+  ],
+  "action_groups": [
+    {
+      "name": "platform-alerts",
+      "short_name": "platform",
+      "email_receivers": [
+        {
+          "name": "platform-engineer",
+          "email_address": "mouryapt@gmail.com"
+        }
+      ]
+    }
+  ]
+}
